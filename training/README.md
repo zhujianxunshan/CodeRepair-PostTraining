@@ -49,3 +49,36 @@ python -m training.train grpo --model "$MODEL_DIR" --data states.jsonl \
 ```
 
 仅非空、未截断且通过检查的候选获得 1 分。跳过同奖组，按组内总体标准差归一化优势。两次更新共用采样时的词元对数概率和固定优势，先按候选长度归一化，再对有效组求平均。裁剪阈值 0.2，无参考策略惩罚，AdamW 学习率 0.000005。若全程没有有效组，程序退出并提示没有发生更新。
+
+## 首答偏好训练
+
+在已有的修复模型上继续训练。每对样本来源于同一道题的两次独立首答。输入只给题面，正确程序作为偏好答案，错误程序作为拒绝答案。请提供经过独立执行验证的 JSONL 或 gzip JSONL，每行包含以下字段。
+
+```json
+{"id":"toy","problem":"Read an integer n and print twice its value.","target":"print(2 * int(input()))","rejected":"print(3 * int(input()))"}
+```
+
+```bash
+python -m training.preference --base "$MODEL_DIR" --parent runs/grpo.safetensors \
+  --train private/pairs.gz --output runs/first.safetensors \
+  --seed 43 --lr 4e-5 --beta 0.1 --batch 16 --anchor 0
+```
+
+父权重使用本仓库的原生适配器格式。模型以父权重为起点，保存一份冻结副本作为 DPO 参考。分别对两份答案的完整目标词元计算对数概率之和，扣除冻结参考值，然后用两者差计算负对数 sigmoid 损失。可通过 `--anchor` 增加正确答案的词元平均交叉熵。主实验保持为 0。一次遍历、固定学习率、梯度范数上限 1，样本数需为批大小的整数倍。种子只控制本阶段，旧版修复模型本身的训练种子为 17。
+
+## 训练对照
+
+```bash
+python -m training.joint --base "$MODEL_DIR" --train private/repair.gz \
+  --first 16 --count 8192 --batch 32 --output runs/mix.safetensors
+python -m training.dual --base "$MODEL_DIR" --first private/first.gz \
+  --repair private/errors.gz --judge my_judge --parent runs/grpo.safetensors \
+  --fresh 6 --batch 8 --samples 6 --steps 48 --output runs/dual.safetensors
+python -m unittest training.test_objectives training.test_joint training.test_dual training.test_preference -v
+```
+
+- `joint` 每批用指定数量的首答监督，其余用修复监督。按各任务的有效词元权重分别归一，再按样本数占比组合梯度。默认取同一批修复目标，可用 `--pool` 提供独立的题面和正确目标池。训练会创建输出目录，并拒绝覆盖已有检查点。
+- `dual` 每一步在首答和修复两类提示中分别无放回抽样。首答文件含 id、problem，修复文件另含 code、feedback。每个提示采样 6 份答案。独立判题客户端 `my_judge.score` 依靠 state_id 查找训练用例，返回候选 id 到布尔值的映射。只对奖励有差异的组做梯度更新。该实验用静态修复输入，每一步实时采样新的候选解。
+- [导出指南](../export/README.md)提供 FP32 原生权重到 PEFT 的转换与 BF16 舍入核对。只在隔离判题环境内运行模型生成的程序。
+
+用 `python -m training.chosen --base "$MODEL_DIR" --parent runs/grpo.safetensors --train private/pairs.gz --output runs/positive.safetensors --seed 43` 可在相同的题面和正确程序上运行监督微调对照。默认批大小 16，学习率 4e-5。它不读取错误程序计算损失。两种方法训练步数相同，前向计算量不同。

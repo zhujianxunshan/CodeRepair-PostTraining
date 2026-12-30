@@ -1,6 +1,7 @@
 """Rank-16 adapters and tokenization for Qwen2.5-Coder-3B-Instruct."""
 
 import torch
+from pathlib import Path
 from safetensors.torch import load_file, save_file
 from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -48,6 +49,8 @@ def save(path, params):
     state = {k: v.detach().cpu() for k, v in params.items()}
     if not all(torch.isfinite(v).all() for v in state.values()):
         raise FloatingPointError("Invalid adapter values")
+    # Reserve the name exclusively, even if a competing run started after preflight.
+    Path(path).touch(exist_ok=False)
     save_file(state, str(path))
     saved = load_file(str(path))
     if not all(torch.equal(t, saved[k]) for k, t in state.items()):
@@ -65,7 +68,7 @@ def restore(path, params):
             v.copy_(state[k])
 
 
-def template(tok, row):
+def repair_message(row):
     instruction = (
         "Fix the incorrect Python 3 program. It must work for all valid inputs. "
         "Read standard input and write standard output. Use only the standard library. "
@@ -78,7 +81,32 @@ def template(tok, row):
         + "\n```\n\nExecution feedback\n"
         + row["feedback"]
     )
-    messages = [{"role": "user", "content": instruction + "\n\n" + body}]
+    return instruction + "\n\n" + body
+
+
+def template(tok, row):
+    kind = row.get("kind", "repair")
+    if kind == "first":
+        text = (
+            "Solve the following programming problem. Write a complete Python 3 program "
+            "that reads standard input and writes standard output. Use only the standard "
+            "library. Return a single Python code block without commentary.\n\n"
+            + row["problem"]
+        )
+    elif kind == "rewrite":
+        text = (
+            "Solve the programming problem again from scratch. The previous attempt was "
+            "incorrect. Check the input format, algorithm and all edge cases before "
+            "responding. Write only the complete Python 3 program in one code block, "
+            "using standard input and output. Use only the standard library.\n\n"
+            + row["problem"] + "\n\nExecution feedback from the previous attempt\n"
+            + row["feedback"]
+        )
+    elif kind == "repair":
+        text = repair_message(row)
+    else:
+        raise ValueError(kind)
+    messages = [{"role": "user", "content": text}]
     return (
         tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         + "```python\n"

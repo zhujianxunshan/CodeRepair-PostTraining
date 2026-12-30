@@ -19,7 +19,14 @@ def encode(tok, r, gain):
             raise ValueError("Reserved token in code")
         return ids + [151645]
 
-    answer, old = response(r["target"]), response(r["code"])
+    answer = response(r["target"])
+    if r.get("kind", "repair") != "repair":
+        if not r["target"].strip() or len(answer) > 769 or len(prompt) + len(answer) > 3650:
+            raise ValueError("Empty target or token budget exceeded")
+        return dict(ids=prompt + answer, labels=[-100] * len(prompt) + answer,
+                    weights=[0] * len(prompt) + [1.] * len(answer),
+                    n=len(answer), total=len(answer), edit=0, first=None, bad=None)
+    old = response(r["code"])
     if answer == old or len(answer) > 769 or len(prompt) + len(answer) > 3650:
         raise ValueError("Empty edit or token budget exceeded")
     marked = set()
@@ -44,9 +51,10 @@ def encode(tok, r, gain):
     }
 
 
-def grad(net, opt, batch, limit, ul, dev):
+def grad(net, opt, batch, limit, ul, dev, *, scale=1.0, accumulate=False):
     B = len(batch)
-    opt.zero_grad(set_to_none=True)
+    if not accumulate:
+        opt.zero_grad(set_to_none=True)
     n = 0
     loss_sum = 0.0
     raw = 0.0
@@ -105,7 +113,7 @@ def grad(net, opt, batch, limit, ul, dev):
             neg_sum += penalty.detach().item()
             del bad, penalty
         loss_sum += loss.detach().item()
-        loss.backward()
+        (scale * loss).backward()
         del hid, ce, loss, logits, weights, ids, lab
         micro += 1
     return {
