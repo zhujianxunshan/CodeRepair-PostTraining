@@ -1,5 +1,7 @@
 # CodeRepair-PostTraining
 
+**Built with Qwen** · [Mac inference](export/README.md) · [Development controls](evaluation/controls.csv)
+
 **Can a model trained to fix broken Python programs also solve more problems on its first try?**
 
 I tested Qwen2.5-Coder-3B-Instruct with edit-aware supervised fine-tuning (SFT), execution-reward GRPO and a final round of direct preference optimization (DPO). The last stage compares two first answers to the same problem, matched by length and judged on training tests. It uses 2,048 pairs across 501 problems.
@@ -15,6 +17,8 @@ I tested Qwen2.5-Coder-3B-Instruct with edit-aware supervised fine-tuning (SFT),
 | 96 historical APPS and TACO problems | 1 greedy + 4 sampled | 3.33% | 2.50% | −0.83 [−2.53, +0.82] |
 
 Each trial counts separately. The table reports mean single-attempt success on custom subsets. The primary adapter was selected on 177 development problems before scoring the held-out set. Intervals pair checkpoints and resample whole contest groups. The historical gain came from AtCoder. The held-out comparison with the previous checkpoint remains uncertain.
+
+**Same positive examples.** On 177 development problems, training on positive answers alone gave 50, 56 and 57 first passes out of 531 trials. DPO with those same positives and matched negative answers gave 77, 78 and 75 passes. The two methods used the same starting weights, order, learning rate and update count. DPO required additional computation. See the [development controls](docs/extension.md) for changes in training data and starting checkpoint.
 
 **One more attempt.** On the 109 held-out problems, the selected adapter passed 77 of 981 first attempts. Only an observable public failure triggered a retry. Keeping the initial successes, a greedy repair reached 83 passes, a greedy rewrite using only the error report reached 88, and an independent sample reached 103. The retry strategies change the prompt or decoding rule while keeping the model fixed. Hidden failures never triggered retries.
 
@@ -41,6 +45,7 @@ Run from the repository root with Python 3.9 or later. The commands use only the
 ```bash
 python3 evaluation/recompute.py
 python3 evaluation/extension.py
+python3 evaluation/controls.py
 python3 -m unittest evaluation.test_paired_eval -v
 python3 export/test_export.py
 python3 -m unittest discover -s tests -v

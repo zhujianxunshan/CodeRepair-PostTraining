@@ -44,3 +44,21 @@ Each row of [extension.csv](extension.csv) represents one question and one check
 For other data, [paired_eval.py](paired_eval.py) accepts paired JSONL files with id, source, contest, trial, first, and final fields. Its cluster key is (source, contest). Set source to the common contest platform when the same competition appears in different collections.
 
 The historical split labels LiveCodeBench Lite AtCoder as `lite` and Open-R1 Codeforces as `fresh`. For the 109-problem split, the platform is Codeforces throughout. The `origin` column identifies the collection. Greedy first attempts are trial zero. Sampled trials use PyTorch seeds 71251 + trial number and independent retries use 95171 + trial number. Each batch shares an RNG stream. The same prompt, seed and checkpoint can give different outputs if batched differently. Maximum length is 768 new tokens, with top-p 1 and no top-k filter for sampled decoding. Truncated generations fail. Only eligible public failures contribute a second answer.
+
+## Supplemental controls
+
+Run `python3 evaluation/controls.py` for counts on [controls.csv](controls.csv). The first three development trials are a prefix of the nine-trial runs. Do not add these counts together. Model selection used the development set. This table only includes the controls discussed in the follow-up study. All data identifiers are synthetic.
+
+| Model label | Setting |
+| --- | --- |
+| base, sft, grpo, dpo17/43/71, lr6_17/43 | Same checkpoints as extension.csv |
+| lr8_17 | DPO at 8e-5, shuffle seed 17 |
+| direct50, directpro | Equal parts verified first answers and repairs, starting from the base and GRPO respectively |
+| mixself | Equal parts model-generated first answers and repairs, starting from GRPO |
+| dual17/29 | Extra GRPO with 6 first-answer prompts and 2 repair prompts per step, 6 candidates each, 48 steps, 1e-5 learning rate |
+| positive17/43/71 | Positive-only cross-entropy on the chosen side of the preference data, matching each shuffle seed |
+| grpo_parentN, dpo43_parentN | Original repair seed N before and after DPO using shuffle seed 43 |
+| n512_S, n1024_S | First 512 pairs repeated four times or first 1,024 repeated twice, shuffled once with seed S |
+| extra17/43 | A further DPO stage from dpo43 using 2,048 new pairs, learning rate 2e-5 |
+
+The `solo` controls are **16 extra sampled trials** (indices 5–20 at temperature 0.75), with the same task IDs as the five original trials in extension.csv. No greedy trial appears in the supplemental rows. This sensitivity analysis was added after viewing the original results.

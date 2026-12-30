@@ -24,3 +24,15 @@ PYTHONPATH=. python3 -B export/verify_alignment.py runs/first.safetensors checke
 ```
 
 脚本只比较三个自拟输入的输出分数，不运行生成程序。读取报告中的 `peft_vs_native` 和 `aligned_vs_native`。前者检查标准 PEFT 加载，后者使用 `peft_precision.evaluation_precision(model)` 对齐 BF16 舍入。原生实现先把增量转为 BF16 再加到主分支，标准 PEFT 的运算顺序可能导致差异。启用对齐时应使用单个未合并的 default 适配器，并配合 `model.eval()`、`torch.inference_mode()`，关闭自动混合精度。单个推理检查无法保证所有批次和硬件生成完全一致。
+
+## Apple Silicon 本地推理
+
+在独立的 Python 3.12 环境中安装 Mac 依赖。使用自有原生适配器和已获许可的未修改基础模型。请从仓库根目录运行。
+
+```bash
+python3 -m pip install -r export/requirements-mac.txt
+python3 mac_cli.py --base "$MODEL_DIR" --adapter runs/first.safetensors
+python3 mac_cli.py --base "$MODEL_DIR" --adapter runs/first.safetensors --problem problem.txt --sample --seed 95171
+```
+
+默认演示两数求和。使用自己的 UTF-8 题面时可通过 `--problem` 传入。再加上 `--feedback report.txt` 可根据公开错误重写，额外指定 `--code failed.py` 则会同时提供旧程序。脚本只打印生成文本。Mac 使用 MPS，正式评测使用 CUDA，生成结果可能有差异。此版本在 M5、16 GB 内存、macOS 26.6 上验证过加载和生成。
